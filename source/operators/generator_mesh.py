@@ -41,6 +41,28 @@ def select_object(context, ob: Object) -> Object:
     return ob
 
 
+def mesh_copy(context, ob: Object) -> Object:
+    depsgraph = context.evaluated_depsgraph_get()
+    name = f"{ob.name} Mesh"
+    me = bpy.data.meshes.new_from_object(ob.evaluated_get(depsgraph), preserve_all_data_layers=True, depsgraph=depsgraph)
+    me.name = name
+    copy = bpy.data.objects.new(name, me)
+    copy.matrix_world = ob.matrix_world
+
+    for slot, copy_slot in zip(ob.material_slots, copy.material_slots):
+        if slot.link == "OBJECT":
+            copy_slot.link = "OBJECT"
+            copy_slot.material = slot.material
+
+    for coll in ob.users_collection:
+        asset.ob_link(copy, coll)
+
+    for item in context.selected_objects:
+        item.select_set(False)
+
+    return select_object(context, copy)
+
+
 def handler_add(handler) -> None:
     handlers = bpy.app.handlers.depsgraph_update_post
 

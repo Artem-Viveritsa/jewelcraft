@@ -77,6 +77,7 @@ class OBJECT_PT_channels_generator_modifier(Panel):
         generator_ui.draw_socket(layout, md, identifiers, "Offset Ratio")
         layout.separator()
         generator_ui.draw_socket(layout, md, identifiers, "Curve Resolution")
+        generator_ui.draw_generate_mesh(layout)
 
 
 def _channels_modifier(ob):

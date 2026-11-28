@@ -25,6 +25,31 @@ class OBJECT_OT_generator_refresh(Operator):
         return {"FINISHED"}
 
 
+class OBJECT_OT_generator_mesh(Operator):
+    bl_label = "Generate Mesh"
+    bl_description = "Create a separate independent mesh object with the same geometry as the generator"
+    bl_idname = "object.jewelcraft_generator_mesh"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        ob = context.object
+        return ob is not None and ob.type == "MESH" and _generator_module(ob) is not None
+
+    def execute(self, context):
+        from . import generator_mesh
+
+        ob = context.object
+
+        if not ob.data.vertices:
+            self.report({"ERROR"}, "Generator has no geometry")
+            return {"CANCELLED"}
+
+        mesh_ob = generator_mesh.mesh_copy(context, ob)
+        self.report({"INFO"}, f"Created {mesh_ob.name}")
+        return {"FINISHED"}
+
+
 def _generator_module(ob):
     from .add_channels_generator import channels_mesh
     from .add_cutters_generator import cutters_mesh

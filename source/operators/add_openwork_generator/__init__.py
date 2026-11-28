@@ -94,6 +94,8 @@ class OBJECT_PT_openwork_generator_modifier(Panel):
             generator_ui.draw_socket(layout, md, identifiers, "Snap Collection")
             generator_ui.draw_socket(layout, md, identifiers, "Snap Offset")
 
+        generator_ui.draw_generate_mesh(layout)
+
 
 def _openwork_modifier(ob):
     from . import openwork_nodes

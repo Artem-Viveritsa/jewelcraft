@@ -69,6 +69,11 @@ def draw_refresh(layout, md, identifiers: dict[str, str]) -> None:
         layout.operator("object.jewelcraft_generator_refresh", icon="FILE_REFRESH")
 
 
+def draw_generate_mesh(layout) -> None:
+    layout.separator()
+    layout.operator("object.jewelcraft_generator_mesh", icon="MESH_DATA")
+
+
 def setup_property_layout(layout) -> None:
     layout.use_property_split = True
     layout.use_property_decorate = False

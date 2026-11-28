@@ -200,6 +200,8 @@ class OBJECT_PT_cutters_generator_modifier(Panel):
             layout.separator()
             _draw_socket(layout, md, identifiers, "Detalization")
 
+        generator_ui.draw_generate_mesh(layout)
+
 
 def _source_cut_shape(ob) -> tuple[str, int | None]:
     from . import cutters_mesh
