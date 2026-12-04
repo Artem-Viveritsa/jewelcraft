@@ -195,8 +195,12 @@ def _new_socket(
     min_value=None,
     max_value=None,
     description: str = "",
+    subtype: str | None = None,
 ):
     socket = ng.interface.new_socket(name=name, in_out=in_out, socket_type=socket_type, description=description)
+
+    if subtype is not None:
+        socket.subtype = subtype
 
     if in_out == "INPUT" and hasattr(socket, "hide_in_modifier"):
         socket.hide_in_modifier = True

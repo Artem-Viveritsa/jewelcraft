@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 
+from math import pi, radians
+
 from bpy.types import GeometryNodeTree, NodesModifier
 
 from .. import generator_nodes
@@ -12,12 +14,14 @@ SCHEMA_KEY = "jewelcraft_channels_schema"
 SOCKET_COLLECTION = "Gem Collection"
 SOCKET_RATIO = "Radius Scale"
 SOCKET_MAX_GAP = "Max Gap"
-SOCKET_OFFSET_RATIO = "Offset Ratio"
+SOCKET_MAX_ANGLE = "Max Angle"
+SOCKET_OFFSET = "Offset"
 SOCKET_CURVE_RESOLUTION = "Curve Resolution"
 
 DEFAULT_RATIO = 0.4
 DEFAULT_MAX_GAP = 0.5
-DEFAULT_OFFSET_RATIO = 0.0
+DEFAULT_MAX_ANGLE = radians(45.0)
+DEFAULT_OFFSET = 0.0
 DEFAULT_CURVE_RESOLUTION = 32
 
 DESCRIPTION_COLLECTION = "Collection containing gem objects"
@@ -35,12 +39,22 @@ SOCKETS = (
         "Largest distance between gem outlines for a channel to be created",
     ),
     (
-        SOCKET_OFFSET_RATIO,
+        SOCKET_MAX_ANGLE,
         "NodeSocketFloat",
-        DEFAULT_OFFSET_RATIO,
-        -1.0,
-        1.0,
-        "Move channel ends along the gem normal, relative to gem radius",
+        DEFAULT_MAX_ANGLE,
+        0.0,
+        pi,
+        "Largest angle between gem normals for a channel to be created",
+        "ANGLE",
+    ),
+    (
+        SOCKET_OFFSET,
+        "NodeSocketFloat",
+        DEFAULT_OFFSET,
+        -1000.0,
+        1000.0,
+        "Move channel ends along the gem normal",
+        "DISTANCE",
     ),
     (
         SOCKET_CURVE_RESOLUTION,
@@ -55,7 +69,8 @@ SOCKETS = (
 SETTINGS_SOCKET_ATTRS = (
     (SOCKET_RATIO, "radius_scale"),
     (SOCKET_MAX_GAP, "max_gap"),
-    (SOCKET_OFFSET_RATIO, "offset_ratio"),
+    (SOCKET_MAX_ANGLE, "max_angle"),
+    (SOCKET_OFFSET, "offset"),
     (SOCKET_CURVE_RESOLUTION, "curve_resolution"),
 )
 

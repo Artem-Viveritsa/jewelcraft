@@ -10,6 +10,7 @@ from math import cos, sin, tau
 from bpy.types import Collection, Depsgraph, Object
 from mathutils import Vector
 
+from ...lib import gem_source
 from .. import generator_mesh
 from . import channels_nodes
 
@@ -18,10 +19,6 @@ PROP_SIGNATURE = "jewelcraft_channels_signature"
 
 _EPS = 1e-9
 _MAX_CONNECTIONS = 8192
-_GENERATOR_SOURCE_PROPERTIES = {
-    PROP_SOURCE_COLLECTION,
-    "jewelcraft_cutters_source_collection",
-}
 
 _UPDATE_STATE = {}
 
@@ -30,19 +27,9 @@ _UPDATE_STATE = {}
 class _ChannelSettings:
     radius_scale: float = channels_nodes.DEFAULT_RATIO
     max_gap: float = channels_nodes.DEFAULT_MAX_GAP
-    offset_ratio: float = channels_nodes.DEFAULT_OFFSET_RATIO
+    offset: float = channels_nodes.DEFAULT_OFFSET
     curve_resolution: int = channels_nodes.DEFAULT_CURVE_RESOLUTION
-
-
-@dataclass(slots=True)
-class _ObjectInfo:
-    location: Vector
-    normal: Vector
-    radius: float
-
-    @classmethod
-    def from_object(cls, ob: Object) -> "_ObjectInfo":
-        return cls(ob.matrix_world.translation.copy(), _object_normal(ob), _object_radius(ob))
+    max_angle: float = channels_nodes.DEFAULT_MAX_ANGLE
 
 
 def create_object(
@@ -51,8 +38,9 @@ def create_object(
     source_coll: Collection,
     ratio: float = channels_nodes.DEFAULT_RATIO,
     max_gap: float = channels_nodes.DEFAULT_MAX_GAP,
-    offset_ratio: float = channels_nodes.DEFAULT_OFFSET_RATIO,
+    offset: float = channels_nodes.DEFAULT_OFFSET,
     curve_resolution: int = channels_nodes.DEFAULT_CURVE_RESOLUTION,
+    max_angle: float = channels_nodes.DEFAULT_MAX_ANGLE,
 ) -> Object:
     ob = generator_mesh.create_object(
         context,
@@ -62,7 +50,7 @@ def create_object(
         "Channels",
         PROP_SOURCE_COLLECTION,
     )
-    settings = _ChannelSettings(ratio, max_gap, offset_ratio, curve_resolution)
+    settings = _ChannelSettings(ratio, max_gap, offset, curve_resolution, max_angle)
     channels_nodes.new_modifier(context, ob, "Channels Generator", settings)
 
     handler_add()
@@ -104,17 +92,18 @@ def update_object(ob: Object, depsgraph: Depsgraph | None = None, force: bool = 
 
     ob[PROP_SOURCE_COLLECTION] = source_coll.name
 
-    source_objects = _source_objects(source_coll)
-    signature = _signature(ob, source_objects, modifier_values)
+    gems = gem_source.get_collection_gems(source_coll, depsgraph)
+    signature = _signature(ob, gems, modifier_values)
 
     if ob.get(PROP_SIGNATURE) == signature:
         return
 
     mesh_data = _build_channels_mesh(
-        source_objects,
+        gems,
         modifier_values["Radius Scale"],
         modifier_values["Max Gap"],
-        modifier_values["Offset Ratio"],
+        modifier_values["Max Angle"],
+        modifier_values["Offset"],
         modifier_values["Curve Resolution"],
     )
 
@@ -124,29 +113,20 @@ def update_object(ob: Object, depsgraph: Depsgraph | None = None, force: bool = 
     ob[PROP_SIGNATURE] = signature
 
 
-def _source_objects(coll: Collection) -> list[Object]:
-    source_types = {"MESH", "CURVE", "SURFACE", "META", "FONT"}
-    return [
-        ob
-        for ob in coll.all_objects
-        if ob.type in source_types and not any(prop in ob for prop in _GENERATOR_SOURCE_PROPERTIES)
-    ]
-
-
 def _build_channels_mesh(
-    objects: list[Object],
+    gems: list[gem_source.SourceGem],
     radius_scale: float,
     max_gap: float,
-    offset_ratio: float,
+    max_angle: float,
+    offset: float,
     curve_resolution: int,
 ):
     verts = []
     faces = []
-    infos = [_ObjectInfo.from_object(ob) for ob in objects]
     resolution = max(3, int(curve_resolution))
     connection_count = 0
 
-    for first, second in combinations(infos, 2):
+    for first, second in combinations(gems, 2):
         if first.radius <= _EPS or second.radius <= _EPS:
             continue
 
@@ -155,8 +135,11 @@ def _build_channels_mesh(
         if distance > first.radius + second.radius + max_gap:
             continue
 
-        first_point = first.location + first.normal * (first.radius * offset_ratio)
-        second_point = second.location + second.normal * (second.radius * offset_ratio)
+        if first.normal.angle(second.normal, 0.0) > max_angle + _EPS:
+            continue
+
+        first_point = first.location + first.normal * offset
+        second_point = second.location + second.normal * offset
         first_channel_radius = first.radius * radius_scale
         second_channel_radius = second.radius * radius_scale
 
@@ -233,32 +216,6 @@ def _circle_basis(axis: Vector) -> tuple[Vector, Vector]:
     return normal, bitangent
 
 
-def _object_normal(ob: Object) -> Vector:
-    normal = ob.matrix_world.to_3x3() @ Vector((0.0, 0.0, 1.0))
-
-    if normal.length_squared <= _EPS:
-        return Vector((0.0, 0.0, 1.0))
-
-    normal.normalize()
-    return normal
-
-
-def _object_radius(ob: Object) -> float:
-    try:
-        xs = [co[0] for co in ob.bound_box]
-    except AttributeError:
-        return max(ob.dimensions.xy) * 0.5
-
-    local_diameter = max(xs) - min(xs)
-    scale_x = abs(ob.matrix_world.to_scale().x)
-    radius = local_diameter * scale_x * 0.5
-
-    if radius <= _EPS:
-        radius = max(ob.dimensions.xy) * 0.5
-
-    return radius
-
-
 def _modifier_values(ob: Object) -> dict:
     source_coll = generator_mesh.source_collection(ob, PROP_SOURCE_COLLECTION)
     values = _default_modifier_values()
@@ -275,13 +232,7 @@ def _default_modifier_values() -> dict:
     return channels_nodes.settings_to_values(_ChannelSettings())
 
 
-def _signature(generator: Object, source_objects: list[Object], modifier_values: dict) -> str:
+def _signature(generator: Object, gems: list[gem_source.SourceGem], modifier_values: dict) -> str:
     parts = generator_mesh.signature_parts(generator, modifier_values, PROP_SOURCE_COLLECTION)
-
-    for ob in source_objects:
-        matrix_values = tuple(round(value, 6) for row in ob.matrix_world for value in row)
-        dim_values = tuple(round(value, 6) for value in ob.dimensions)
-        bbox_values = tuple(round(value, 6) for corner in ob.bound_box for value in corner)
-        parts.append(f"{ob.name}:{matrix_values}:{dim_values}:{bbox_values}")
-
+    parts.extend(gem.signature() for gem in gems)
     return "|".join(parts)

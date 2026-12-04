@@ -11,10 +11,10 @@ from math import atan2, cos, pi, radians, sin, tau
 
 import bpy
 from bpy.types import Collection, Depsgraph, Object
-from mathutils import Matrix, Vector, kdtree
+from mathutils import Vector, kdtree
 from mathutils.bvhtree import BVHTree
 
-from ...lib import gem_neighbors
+from ...lib import gem_neighbors, gem_source
 from .. import generator_mesh
 from . import openwork_nodes
 
@@ -117,7 +117,7 @@ def update_object(ob: Object, depsgraph: Depsgraph | None = None, force: bool = 
     ob[PROP_SOURCE_COLLECTION] = source_coll.name
 
     depsgraph = depsgraph or bpy.context.evaluated_depsgraph_get()
-    gems = _source_gems(source_coll, depsgraph)
+    gems = gem_source.get_collection_gems(source_coll, depsgraph)
     targets = _snap_targets(modifier_values["Snap Collection"], ob) if modifier_values["Snap"] else []
     signature = _signature(ob, gems, modifier_values, targets, depsgraph)
 
@@ -125,7 +125,7 @@ def update_object(ob: Object, depsgraph: Depsgraph | None = None, force: bool = 
         return
 
     verts, faces, gem_indices, is_base = build_openwork_mesh(
-        [gem_neighbors.matrix_to_gem_info(matrix, dimensions) for _, matrix, dimensions in gems],
+        [gem_neighbors.matrix_to_gem_info(gem.matrix, gem.dimensions.xy) for gem in gems],
         modifier_values["Max Gap"],
         modifier_values["Gap"],
         modifier_values["Merge Distance"],
@@ -143,7 +143,7 @@ def update_object(ob: Object, depsgraph: Depsgraph | None = None, force: bool = 
     _set_face_attribute(me, ATTR_IS_BASE, "BOOLEAN", is_base)
     me.update()
 
-    ob[PROP_GEM_NAMES] = [name for name, _, _ in gems]
+    ob[PROP_GEM_NAMES] = [gem.name for gem in gems]
     ob[PROP_SIGNATURE] = signature
 
 
@@ -153,35 +153,6 @@ def _set_face_attribute(me, name: str, data_type: str, values: list) -> None:
 
     attribute = me.attributes.new(name, data_type, "FACE")
     attribute.data.foreach_set("value", values)
-
-
-def _source_gems(coll: Collection, depsgraph: Depsgraph) -> list[tuple[str, Matrix, tuple[float, float]]]:
-    originals = set(coll.all_objects)
-    gems = [
-        (ob.name, ob.matrix_world.copy(), tuple(ob.dimensions.xy))
-        for ob in originals
-        if ob.type == "MESH" and "gem" in ob
-    ]
-
-    for instance in depsgraph.object_instances:
-        if not instance.is_instance:
-            continue
-
-        ob = instance.object
-
-        if ob.type != "MESH" or "gem" not in ob or ob.original not in originals:
-            continue
-
-        matrix = instance.matrix_world.copy()
-        scale = matrix.to_scale()
-        xs = [corner[0] for corner in ob.bound_box]
-        ys = [corner[1] for corner in ob.bound_box]
-        dimensions = ((max(xs) - min(xs)) * abs(scale.x), (max(ys) - min(ys)) * abs(scale.y))
-        gems.append((ob.name, matrix, dimensions))
-
-    gems.sort(key=lambda gem: gem[0])
-
-    return gems
 
 
 def build_openwork_mesh(
@@ -693,18 +664,14 @@ def _default_modifier_values() -> dict:
 
 def _signature(
     generator: Object,
-    gems: list[tuple[str, Matrix, tuple[float, float]]],
+    gems: list[gem_source.SourceGem],
     modifier_values: dict,
     targets: list[Object],
     depsgraph: Depsgraph,
 ) -> str:
     parts = generator_mesh.signature_parts(generator, modifier_values, PROP_SOURCE_COLLECTION)
 
-    for name, matrix, dimensions in gems:
-        matrix_values = tuple(round(value, 6) for row in matrix for value in row)
-        dim_values = tuple(round(value, 6) for value in dimensions)
-        parts.append(f"{name}:{matrix_values}:{dim_values}")
-
+    parts.extend(gem.signature() for gem in gems)
     parts.extend(_target_signature(target, depsgraph) for target in targets)
 
     return "|".join(parts)

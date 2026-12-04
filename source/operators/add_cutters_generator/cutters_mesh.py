@@ -9,7 +9,7 @@ import bmesh
 from bpy.types import Collection, Depsgraph, Object
 from mathutils import Matrix, Vector
 
-from ...lib import gemlib
+from ...lib import gem_source, gemlib
 from .. import generator_mesh, generator_nodes
 from ..add_cutter import cutter_mesh
 from ..add_cutter.cutter_presets import init_presets
@@ -74,7 +74,7 @@ def create_object(
     coll: Collection,
     source_coll: Collection,
 ) -> Object:
-    gems = _source_gems(source_coll)
+    gems = gem_source.get_collection_gems(source_coll, context.evaluated_depsgraph_get())
     ob = generator_mesh.create_object(
         context,
         coll,
@@ -138,7 +138,7 @@ def update_object(ob: Object, depsgraph: Depsgraph | None = None, force: bool = 
 
     _sync_properties(ob, modifier_values, source_coll)
 
-    gems = _source_gems(source_coll)
+    gems = gem_source.get_collection_gems(source_coll, depsgraph)
     signature = _signature(ob, gems, modifier_values)
 
     if ob.get(PROP_SIGNATURE) == signature:
@@ -148,12 +148,12 @@ def update_object(ob: Object, depsgraph: Depsgraph | None = None, force: bool = 
     reference_dim = gems[0].dimensions if gems else None
 
     try:
-        for gem_ob in gems:
-            settings = _settings_for_gem(gem_ob, modifier_values, reference_dim)
-            gem_bm = cutter_mesh.get(settings, gem_ob.dimensions, reference_dim)
+        for gem in gems:
+            settings = _settings_for_gem(gem, modifier_values, reference_dim)
+            gem_bm = cutter_mesh.get(settings, gem.dimensions, reference_dim)
 
             try:
-                _append_bmesh(bm, gem_bm, _gem_matrix(gem_ob))
+                _append_bmesh(bm, gem_bm, gem.basis())
             finally:
                 gem_bm.free()
 
@@ -165,19 +165,15 @@ def update_object(ob: Object, depsgraph: Depsgraph | None = None, force: bool = 
         bm.free()
 
 
-def _source_gems(coll: Collection) -> list[Object]:
-    return [ob for ob in coll.all_objects if ob.type == "MESH" and "gem" in ob]
-
-
 def _preset_settings_for_gem(
-    gem_ob: Object,
+    gem: gem_source.SourceGem,
     include_handle: bool,
     include_hole: bool,
     use_curve_seat: bool,
 ) -> _CutterSettings:
-    cut, shape = _gem_cut_shape(gem_ob)
+    cut, shape = cut_shape(gem.cut)
     settings = _CutterSettings(cut, shape)
-    init_presets(settings, gem_ob.dimensions)
+    init_presets(settings, gem.dimensions)
 
     settings.use_handle = include_handle
     settings.use_hole = include_hole
@@ -186,17 +182,15 @@ def _preset_settings_for_gem(
     return settings
 
 
-def _settings_for_gem(gem_ob: Object, modifier_values: dict, reference_dim) -> _CutterSettings:
-    cut, shape = _gem_cut_shape(gem_ob)
+def _settings_for_gem(gem: gem_source.SourceGem, modifier_values: dict, reference_dim) -> _CutterSettings:
+    cut, shape = cut_shape(gem.cut)
     settings = _CutterSettings(cut, shape)
     init_presets(settings, reference_dim)
     _apply_settings_values(settings, modifier_values)
     return settings
 
 
-def _gem_cut_shape(gem_ob: Object) -> tuple[str, int]:
-    cut = gem_ob["gem"].get("cut", "ROUND")
-
+def cut_shape(cut: str) -> tuple[str, int]:
     try:
         return cut, gemlib.CUTS[cut].shape
     except KeyError:
@@ -222,7 +216,7 @@ def _modifier_values(ob: Object) -> dict:
     values["Curve Seat"] = ob.get(PROP_CURVE_SEAT_MODE, CURVE_SEAT_OFF) == CURVE_SEAT_ON
 
     if source_coll is not None:
-        gems = _source_gems(source_coll)
+        gems = gem_source.get_collection_gems(source_coll)
 
         if gems:
             values = _default_modifier_values(
@@ -304,18 +298,7 @@ def _append_bmesh(dst, src, matrix: Matrix) -> None:
             pass
 
 
-def _gem_matrix(ob: Object) -> Matrix:
-    loc, rot, _scale = ob.matrix_world.decompose()
-    return Matrix.LocRotScale(loc, rot, (1.0, 1.0, 1.0))
-
-
-def _signature(generator: Object, gems: list[Object], modifier_values: dict) -> str:
+def _signature(generator: Object, gems: list[gem_source.SourceGem], modifier_values: dict) -> str:
     parts = generator_mesh.signature_parts(generator, modifier_values, PROP_SOURCE_COLLECTION)
-
-    for ob in gems:
-        matrix_values = tuple(round(value, 6) for row in ob.matrix_world for value in row)
-        dim_values = tuple(round(value, 6) for value in ob.dimensions)
-        cut = ob.get("gem", {}).get("cut", "ROUND")
-        parts.append(f"{ob.name}:{cut}:{matrix_values}:{dim_values}")
-
+    parts.extend(gem.signature() for gem in gems)
     return "|".join(parts)

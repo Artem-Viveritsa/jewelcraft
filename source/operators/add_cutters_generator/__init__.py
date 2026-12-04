@@ -5,7 +5,7 @@ import bpy
 from bpy.props import StringProperty
 from bpy.types import Operator, Panel
 
-from ...lib import gemlib
+from ...lib import gem_source, gemlib
 from .. import generator_ui
 
 
@@ -207,18 +207,9 @@ def _source_cut_shape(ob) -> tuple[str, int | None]:
     from . import cutters_mesh
 
     source_coll = bpy.data.collections.get(ob.get(cutters_mesh.PROP_SOURCE_COLLECTION, ""))
+    gems = gem_source.get_collection_gems(source_coll) if source_coll is not None else []
 
-    if source_coll is not None:
-        for gem_ob in source_coll.all_objects:
-            if gem_ob.type == "MESH" and "gem" in gem_ob:
-                cut = gem_ob["gem"].get("cut", "ROUND")
-
-                try:
-                    return cut, gemlib.CUTS[cut].shape
-                except KeyError:
-                    break
-
-    return "ROUND", gemlib.SHAPE_ROUND
+    return cutters_mesh.cut_shape(gems[0].cut if gems else "ROUND")
 
 
 def _is_round_or_square(shape: int | None) -> bool:
